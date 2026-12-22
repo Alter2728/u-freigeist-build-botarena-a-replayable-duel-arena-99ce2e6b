@@ -219,10 +219,24 @@ const BotArenaEngine = (() => {
     return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
   }
 
+  // Cumulative duel score (Bot A, Bot B) after each of the 60 events,
+  // across BOTH playings — unlike event.scoreAfter, which is per playing
+  // and resets when the seats swap. The last entry equals log.totals.
+  function cumulativeScores(log) {
+    let scoreA = 0, scoreB = 0;
+    return log.events.map((e) => {
+      if (e.winnerSeat > 0) {
+        const winnerIsA = (e.half === 1) === (e.winnerSeat === 1);
+        if (winnerIsA) scoreA += e.profit; else scoreB += e.profit;
+      }
+      return [scoreA, scoreB];
+    });
+  }
+
   // --- leaderboard: round-robin, every pair, both seats, fixed seeds -------
   function runLeaderboard(seeds) {
     const rows = new Map(BOTS.map((b) => [b.id,
-      { bot: b, wins: 0, draws: 0, losses: 0, points: 0, scoreSum: 0, duels: 0 }]));
+      { bot: b, wins: 0, draws: 0, losses: 0, points: 0, scoreSum: 0, marginSum: 0, duels: 0 }]));
     const pairs = [];
     for (let i = 0; i < BOTS.length; i++) for (let j = i + 1; j < BOTS.length; j++) {
       const a = BOTS[i], b = BOTS[j];
@@ -232,6 +246,11 @@ const BotArenaEngine = (() => {
         const ra = rows.get(a.id), rb = rows.get(b.id);
         ra.duels++; rb.duels++;
         ra.scoreSum += log.totals.botA; rb.scoreSum += log.totals.botB;
+        // Margin (own minus opponent) alongside raw score: a high bidder
+        // can post a big average score and still lose most duels, so the
+        // leaderboard shows both and ranks by league points first.
+        ra.marginSum += log.totals.botA - log.totals.botB;
+        rb.marginSum += log.totals.botB - log.totals.botA;
         if (log.winner === "draw") { ra.draws++; rb.draws++; ra.points++; rb.points++; pair.draws++; }
         else if (log.winner === a.id) { ra.wins++; rb.losses++; ra.points += 3; pair.aWins++; }
         else { rb.wins++; ra.losses++; rb.points += 3; pair.bWins++; }
@@ -239,7 +258,8 @@ const BotArenaEngine = (() => {
       pairs.push(pair);
     }
     const table = [...rows.values()]
-      .map((r) => ({ ...r, avgScore: r.duels ? r.scoreSum / r.duels : 0 }))
+      .map((r) => ({ ...r, avgScore: r.duels ? r.scoreSum / r.duels : 0,
+        avgMargin: r.duels ? r.marginSum / r.duels : 0 }))
       .sort((x, y) => y.points - x.points || y.avgScore - x.avgScore || x.bot.name.localeCompare(y.bot.name));
     return { table, pairs, seeds };
   }
@@ -282,7 +302,7 @@ const BotArenaEngine = (() => {
   // Bot registration and duel-log JSON export/import live in
   // src/bot-interface-and-duel-log-json.js (BotArenaDeveloper).
   return { ORDERS_PER_DUEL, START_CAPACITY, COST_PER_UNIT, TIE_SEAT, BOTS,
-    botById, botLabel, ordersFromSeed, isValidBid, runDuel, duelLogHash,
+    botById, botLabel, ordersFromSeed, isValidBid, runDuel, duelLogHash, cumulativeScores,
     runLeaderboard, compareVersions };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = BotArenaEngine;

@@ -30,7 +30,7 @@
   .seedstrip .v{font:700 38px/1.15 ui-monospace,Menlo,Consolas,monospace;color:var(--a)}
   .seedstrip .v.hash{color:var(--b)}
   .seedstrip.big .v{font-size:48px}
-  .ptsbar{display:inline-block;vertical-align:middle;width:90px;height:10px;background:#0a0f1e;
+  .ptsbar{display:inline-block;vertical-align:middle;width:54px;height:10px;background:#0a0f1e;
     border:1px solid var(--line);border-radius:5px;overflow:hidden;margin-left:6px}
   .ptsbar span{display:block;height:100%;background:var(--a)}
   .versus{display:grid;grid-template-columns:1fr 340px 1fr;gap:14px;align-items:stretch}
@@ -66,19 +66,26 @@
   .diffbar{display:flex;align-items:center;gap:10px;margin:6px 0}.diffbar .bar{height:22px;border-radius:6px}
   .mut{color:var(--mut)} .good{color:var(--good)} .bad{color:var(--bad)}
   .final{font-size:20px;font-weight:800;text-align:center;margin:8px 0}
-  table.compact td,table.compact th{padding:4px 10px}
-  #replayTable td{padding:5px 10px}
+  table.compact td,table.compact th{padding:3px 9px;font-size:13.5px}
+  #screen-leaderboard h2{margin:2px 0 4px} #screen-leaderboard h3{margin:8px 0 5px}
+  #screen-leaderboard p{margin:4px 0 8px}
+  button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{
+    outline:3px solid var(--b);outline-offset:2px}
+  .keyhint{color:var(--mut);font-size:12.5px}
+  #replayTable td{padding:5px 8px}
+  #replayTable td,#replayTable th,#lbTable td,#lbTable th,#pairTable td,#pairTable th{white-space:nowrap}
+  #lbTable td:last-child{max-width:330px;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
 <header>
   <div><h1>Bot<span>Arena</span></h1><div class="tag">Replayable sealed-bid duels for autonomous bots · offline, no network</div></div>
   <nav id="tabs">
-    <button data-screen="arena" class="on">Arena</button>
-    <button data-screen="replay">Replay</button>
-    <button data-screen="leaderboard">Leaderboard</button>
-    <button data-screen="compare">Compare versions</button>
-    <button data-screen="developer">Developer</button>
+    <button data-screen="arena" class="on" aria-pressed="true">Arena</button>
+    <button data-screen="replay" aria-pressed="false">Replay</button>
+    <button data-screen="leaderboard" aria-pressed="false">Leaderboard</button>
+    <button data-screen="compare" aria-pressed="false">Compare versions</button>
+    <button data-screen="developer" aria-pressed="false">Developer</button>
   </nav>
 </header>
 <main>
@@ -97,6 +104,7 @@
       <button class="btn" id="btnStep">Step ▶</button>
       <button class="btn" id="btnPlay">Play</button>
       <button class="btn" id="btnEnd">To end</button>
+      <span class="keyhint">Keyboard: ← / → step one order</span>
     </div>
     <div class="seedstrip"><span class="k">Seed</span><span class="v" id="arenaSeed">arena-42</span>
       <span class="k">Duel-log hash</span><span class="v hash" id="arenaHash">—</span></div>
@@ -122,6 +130,7 @@
       <button class="btn" id="repBack">◀ Back</button>
       <button class="btn" id="repStep">Step ▶</button>
       <button class="btn" id="repPlay">Play</button>
+      <span class="keyhint">Keyboard: ← / → step one order</span>
     </div>
     <div class="seedstrip big"><span class="k">Seed</span><span class="v" id="replaySeedBig">arena-42</span>
       <span class="k">Duel-log hash</span><span class="v hash" id="replayHash">—</span></div>

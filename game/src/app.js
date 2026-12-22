@@ -21,7 +21,10 @@ refreshBotSelects();
 // ---- tabs -----------------------------------------------------------------
 function showScreen(name) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === "screen-" + name));
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.screen === name));
+  document.querySelectorAll("#tabs button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.screen === name);
+    b.setAttribute("aria-pressed", b.dataset.screen === name ? "true" : "false");
+  });
 }
 $("tabs").addEventListener("click", (ev) => { if (ev.target.dataset.screen) showScreen(ev.target.dataset.screen); });
 
@@ -140,6 +143,7 @@ function renderReplay() {
   const windowEvents = replay.events.slice(start, start + 9);
   $("replayWindow").textContent = `Orders ${start + 1}–${start + windowEvents.length} of 60` +
     (cur ? ` · stepped to order ${cur.index + 1} of the ${cur.half === 1 ? "first" : "second (seats swapped)"} playing` : "");
+  const cumulative = E.cumulativeScores(replay); // both playings, Bot A then Bot B
   const rows = windowEvents.map((e) => { const i = (e.half - 1) * 30 + e.index;
     const s1 = E.botById(e.seat1Bot), s2 = E.botById(e.seat2Bot);
     const win = e.winnerSeat === 0 ? "nobody" : esc((e.winnerSeat === 1 ? s1 : s2).name) + " +" + e.profit;
@@ -148,9 +152,10 @@ function renderReplay() {
       <td class="num">${esc(s1.name)} (Seat 1): ${e.bid1 === null ? "pass" : e.bid1}</td>
       <td class="num">${esc(s2.name)} (Seat 2): ${e.bid2 === null ? "pass" : e.bid2}</td>
       <td>${win}</td><td class="num">cap ${e.capacityAfter[0]} / ${e.capacityAfter[1]}</td>
-      <td class="num">score ${e.scoreAfter[0]} / ${e.scoreAfter[1]}</td></tr>`;
+      <td class="num">${cumulative[i][0]} – ${cumulative[i][1]}</td></tr>`;
   }).join("");
-  $("replayTable").innerHTML = `<tr><th>Playing</th><th>#</th><th>Order</th><th>Seat 1 bid</th><th>Seat 2 bid</th><th>Winner</th><th>Capacity after</th><th>Score after</th></tr>` + rows;
+  $("replayTable").innerHTML = `<tr><th>Playing</th><th>#</th><th>Order</th><th>Seat 1 bid</th><th>Seat 2 bid</th><th>Winner</th>` +
+    `<th>Capacity (Seat 1 / Seat 2)</th><th>Duel score (${esc(botA.name)} – ${esc(botB.name)})</th></tr>` + rows;
 }
 function openReplay() {
   replay = E.runDuel($("repA").value, $("repB").value, $("replaySeed").value || "arena-42");
@@ -171,12 +176,14 @@ $("repPlay").onclick = () => {
 function renderLeaderboard() {
   const seeds = ["101", "102", "103", "104", "105"];
   const { table, pairs } = E.runLeaderboard(seeds);
-  $("lbMeta").textContent = `${E.BOTS.length} bots · every pair duels on seeds ${seeds.join(", ")} · each duel plays the sequence twice with seats swapped · ranked by league points (3 per win, 1 per draw), then average score.`;
+  $("lbMeta").textContent = `${E.BOTS.length} bots · every pair duels on seeds ${seeds.join(", ")} · each duel plays the sequence twice with seats swapped · ranked by league points (3 per win, 1 per draw), then average score. Avg margin is own minus opponent score per duel — a high bidder can average a big score and still lose, so points come first.`;
   const maxPoints = Math.max(...table.map((r) => r.points), 1);
-  $("lbTable").innerHTML = `<tr><th>#</th><th>Bot</th><th>W</th><th>D</th><th>L</th><th>League points</th><th>Avg score / duel</th><th>Style</th></tr>` +
+  $("lbTable").innerHTML = `<tr><th>#</th><th>Bot</th><th>W</th><th>D</th><th>L</th><th>League points</th><th>Avg score</th><th>Avg margin</th><th>Style</th></tr>` +
     table.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(E.botLabel(r.bot))}</b></td><td>${r.wins}</td><td>${r.draws}</td>
       <td>${r.losses}</td><td><b>${r.points}</b> <span class="ptsbar"><span style="width:${r.points / maxPoints * 100}%"></span></span></td>
-      <td class="num">${r.avgScore.toFixed(1)}</td><td class="mut">${esc(r.bot.blurb)}</td></tr>`).join("");
+      <td class="num">${r.avgScore.toFixed(1)}</td>
+      <td class="num ${r.avgMargin >= 0 ? "good" : "bad"}">${r.avgMargin >= 0 ? "+" : ""}${r.avgMargin.toFixed(1)}</td>
+      <td class="mut" title="${esc(r.bot.blurb)}">${esc(r.bot.blurb)}</td></tr>`).join("");
   // Head-to-head matrix: cell = duels the row bot won against the column bot
   // (of the seeds played); the diagonal is empty. Draws are in the W/D/L above.
   const winsVs = new Map();
@@ -239,6 +246,18 @@ $("btnImport").onclick = () => {
     $("importMsg").innerHTML = `<span class="good">✓ Hash verified, log replays from seed ${esc(log.seed)}.</span>`;
   } catch (err) { $("importMsg").innerHTML = `<span class="bad">✗ ${esc(err.message)}</span>`; }
 };
+
+// ---- keyboard: arrow keys step the visible duel/replay ---------------------
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const dir = ev.key === "ArrowRight" ? 1 : -1;
+  if ($("screen-arena").classList.contains("on")) {
+    step = Math.max(0, Math.min(60, step + dir)); renderArena(); ev.preventDefault();
+  } else if ($("screen-replay").classList.contains("on")) {
+    replayStep = Math.max(0, Math.min(60, replayStep + dir)); renderReplay(); ev.preventDefault();
+  }
+});
 
 // ---- boot + screenshot states (?shot=arena|replay|leaderboard|compare) -------------
 newDuel(); openReplay(); renderLeaderboard(); renderCompare();
