@@ -1,7 +1,9 @@
 // BotArena screens: Arena live duel, Replay, Leaderboard, Compare, Developer.
-// Every screen is driven by BotArenaEngine (src/duel-engine.js) — no hard-coded results.
+// Every screen is driven by BotArenaEngine (src/duel-engine.js) and the
+// developer interface (src/bot-interface-and-duel-log-json.js) — no hard-coded results.
 "use strict";
 const E = BotArenaEngine;
+const Dev = BotArenaDeveloper;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -9,9 +11,12 @@ function fillBotSelect(el, selectedId) {
   el.innerHTML = E.BOTS.map((b) =>
     `<option value="${b.id}"${b.id === selectedId ? " selected" : ""}>${esc(E.botLabel(b))}</option>`).join("");
 }
-["selA", "repA", "cmpX"].forEach((id) => fillBotSelect($(id), id === "cmpX" ? "taktik-v1" : "taktik"));
-["selB", "repB", "cmpY"].forEach((id) => fillBotSelect($(id), id === "cmpY" ? "taktik" : "sprint"));
-$("botList").textContent = E.BOTS.map((b) => E.botLabel(b) + " — " + b.blurb).join(" ");
+function refreshBotSelects() {
+  ["selA", "repA", "cmpX"].forEach((id) => fillBotSelect($(id), $(id).value || (id === "cmpX" ? "taktik-v1" : "taktik")));
+  ["selB", "repB", "cmpY"].forEach((id) => fillBotSelect($(id), $(id).value || (id === "cmpY" ? "taktik" : "sprint")));
+  $("botList").textContent = E.BOTS.map((b) => E.botLabel(b) + " — " + b.blurb).join(" ");
+}
+refreshBotSelects();
 
 // ---- tabs -----------------------------------------------------------------
 function showScreen(name) {
@@ -49,7 +54,7 @@ function botCard(el, bot, seat, score, capacity, bid, valid, won, revealed, lead
   el.className = "bot " + (seat === "A" ? "a" : "b") + (leading ? " winning" : "");
   el.innerHTML = `<div class="seat">Bot ${seat} · ${revealed && duel && step > 30 ? "Seat " + (seat === "A" ? 2 : 1) + " (swapped)" : "Seat " + (seat === "A" ? 1 : 2)}</div>
     <div class="name">${esc(E.botLabel(bot))}</div><div class="blurb">${esc(bot.blurb)}</div>
-    <div class="score">${score}<small> points</small></div>
+    <div class="score">${score}<small> duel points so far</small></div>
     <div class="mut">Capacity left: <b>${capacity} / ${E.START_CAPACITY}</b></div>
     <div class="capbar"><div class="capfill" style="width:${capacity / E.START_CAPACITY * 100}%"></div></div>
     <div class="bid">${bidHtml(bid, valid, won, revealed)}</div>`;
@@ -70,18 +75,25 @@ function renderArena() {
   $("orderCard").innerHTML = `<div class="n">${shown.half === 1 ? "First playing" : "Second playing · seats swapped"}</div>
     <div class="big">Order ${shown.index + 1} / 30</div>
     <div class="pips">${"●".repeat(shown.size)}${"○".repeat(5 - shown.size)}</div>
-    <div class="sub">size <b>${shown.size} units</b> · ceiling <b>${shown.ceiling} pts</b><br>cost ${shown.cost} pts (3/unit) · valid bid ${shown.cost + 1}–${shown.ceiling}</div>
+    <div class="sub">size <b>${shown.size} units</b> · ceiling <b>${shown.ceiling} pts</b><br>cost ${shown.cost} pts (3/unit) · ${shown.cost < shown.ceiling
+      ? `valid bid <b>${shown.cost + 1}–${shown.ceiling}</b>`
+      : `<b>no valid bid exists</b> (cost ≥ ceiling) — both must pass`}</div>
     <div class="sub" style="margin-top:8px">${step} / 60 orders revealed</div>`;
   $("arenaReason").innerHTML = cur ? `<b>Why:</b> ${esc(cur.reason)}`
     : `<b>Sealed bids:</b> both bots bid hidden on order 1 — press Step to reveal.`;
-  $("stripLabel").textContent = (step <= 30 ? "First playing (A = Seat 1, wins ties):" : "Second playing (B = Seat 1, wins ties):");
-  const halfEvents = duel.events.filter((e) => e.half === (step <= 30 ? 1 : 2));
-  $("strip").innerHTML = halfEvents.map((e, i) => {
-    const globalIdx = (e.half - 1) * 30 + i;
-    const cls = globalIdx >= step ? "" : e.winnerSeat === 0 ? "none"
-      : (e.half === 1) === (e.winnerSeat === 1) ? "wa" : "wb";
-    return `<i class="${cls}${globalIdx === step - 1 ? " cur" : ""}" title="Order ${i + 1}: size ${e.size}, ceiling ${e.ceiling}">${i + 1}</i>`;
-  }).join("");
+  // Both playings stay visible: the same 30 orders, then seats swapped with
+  // capacity reset to 24. Chip colour = who won the order (A, B, or nobody).
+  for (const half of [1, 2]) {
+    $("stripLabel" + half).innerHTML = half === 1
+      ? `<b>1st playing</b> — A is Seat 1 (wins ties):`
+      : `<b>2nd playing, seats swapped</b> — B is Seat 1 (wins ties), capacity reset to 24:`;
+    $("strip" + half).innerHTML = duel.events.filter((e) => e.half === half).map((e, i) => {
+      const globalIdx = (half - 1) * 30 + i;
+      const cls = globalIdx >= step ? "" : e.winnerSeat === 0 ? "none"
+        : (half === 1) === (e.winnerSeat === 1) ? "wa" : "wb";
+      return `<i class="${cls}${globalIdx === step - 1 ? " cur" : ""}" title="Order ${i + 1}: size ${e.size}, ceiling ${e.ceiling}">${i + 1}</i>`;
+    }).join("");
+  }
   $("arenaSeed").textContent = duel.seed;
   $("arenaHash").textContent = duel.hash;
   $("arenaFinal").innerHTML = step === 60
@@ -112,10 +124,23 @@ function renderReplay() {
   $("replaySeedBig").textContent = replay.seed;
   $("replayHash").textContent = replay.hash;
   const cur = replayStep > 0 ? replay.events[replayStep - 1] : null;
+  const botA = E.botById(replay.botA), botB = E.botById(replay.botB);
+  $("replayFinal").innerHTML = replay.winner === "draw"
+    ? `Finished duel: draw ${replay.totals.botA} – ${replay.totals.botB} over both playings`
+    : `Finished duel: <b>${esc(E.botLabel(E.botById(replay.winner)))}</b> wins ` +
+      `${Math.max(replay.totals.botA, replay.totals.botB)} – ${Math.min(replay.totals.botA, replay.totals.botB)} ` +
+      `(${esc(botA.name)} ${replay.totals.botA} · ${esc(botB.name)} ${replay.totals.botB}, both playings)`;
   $("replayReason").innerHTML = cur
     ? `<b>Order ${cur.index + 1} (${cur.half === 1 ? "first playing" : "seats swapped"}):</b> ${esc(cur.reason)}`
     : `<b>Replay ready:</b> step through all 60 orders (30 + 30 swapped).`;
-  const rows = replay.events.map((e, i) => {
+  // Show a window of orders around the stepped-to one, so the highlighted
+  // row is always on screen — including in the second, seats-swapped playing.
+  const curIdx = Math.max(0, replayStep - 1);
+  const start = Math.max(0, Math.min(curIdx - 3, 60 - 9));
+  const windowEvents = replay.events.slice(start, start + 9);
+  $("replayWindow").textContent = `Orders ${start + 1}–${start + windowEvents.length} of 60` +
+    (cur ? ` · stepped to order ${cur.index + 1} of the ${cur.half === 1 ? "first" : "second (seats swapped)"} playing` : "");
+  const rows = windowEvents.map((e) => { const i = (e.half - 1) * 30 + e.index;
     const s1 = E.botById(e.seat1Bot), s2 = E.botById(e.seat2Bot);
     const win = e.winnerSeat === 0 ? "nobody" : esc((e.winnerSeat === 1 ? s1 : s2).name) + " +" + e.profit;
     return `<tr class="${i === replayStep - 1 ? "cur" : ""}"><td>${e.half === 1 ? "1st" : "2nd"}</td><td>${e.index + 1}</td>
@@ -126,8 +151,6 @@ function renderReplay() {
       <td class="num">score ${e.scoreAfter[0]} / ${e.scoreAfter[1]}</td></tr>`;
   }).join("");
   $("replayTable").innerHTML = `<tr><th>Playing</th><th>#</th><th>Order</th><th>Seat 1 bid</th><th>Seat 2 bid</th><th>Winner</th><th>Capacity after</th><th>Score after</th></tr>` + rows;
-  const curRow = $("replayTable").querySelector("tr.cur");
-  if (curRow) curRow.closest(".scroll").scrollTop = Math.max(0, curRow.offsetTop - 120);
 }
 function openReplay() {
   replay = E.runDuel($("repA").value, $("repB").value, $("replaySeed").value || "arena-42");
@@ -148,13 +171,21 @@ $("repPlay").onclick = () => {
 function renderLeaderboard() {
   const seeds = ["101", "102", "103", "104", "105"];
   const { table, pairs } = E.runLeaderboard(seeds);
-  $("lbMeta").textContent = `${E.BOTS.length} bots · every pair duels on seeds ${seeds.join(", ")} · each duel plays the sequence twice with seats swapped · league points 3 per win, 1 per draw.`;
+  $("lbMeta").textContent = `${E.BOTS.length} bots · every pair duels on seeds ${seeds.join(", ")} · each duel plays the sequence twice with seats swapped · ranked by league points (3 per win, 1 per draw), then average score.`;
+  const maxPoints = Math.max(...table.map((r) => r.points), 1);
   $("lbTable").innerHTML = `<tr><th>#</th><th>Bot</th><th>W</th><th>D</th><th>L</th><th>League points</th><th>Avg score / duel</th><th>Style</th></tr>` +
     table.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(E.botLabel(r.bot))}</b></td><td>${r.wins}</td><td>${r.draws}</td>
-      <td>${r.losses}</td><td><b>${r.points}</b></td><td class="num">${r.avgScore.toFixed(1)}</td><td class="mut">${esc(r.bot.blurb)}</td></tr>`).join("");
-  $("pairTable").innerHTML = `<tr><th>Pair</th><th>Result over ${seeds.length} duels</th></tr>` + pairs.map((p) =>
-    `<tr><td>${esc(E.botLabel(E.botById(p.a)))} vs ${esc(E.botLabel(E.botById(p.b)))}</td>
-     <td class="num">${p.aWins} wins · ${p.draws} draws · ${p.bWins} wins</td></tr>`).join("");
+      <td>${r.losses}</td><td><b>${r.points}</b> <span class="ptsbar"><span style="width:${r.points / maxPoints * 100}%"></span></span></td>
+      <td class="num">${r.avgScore.toFixed(1)}</td><td class="mut">${esc(r.bot.blurb)}</td></tr>`).join("");
+  // Head-to-head matrix: cell = duels the row bot won against the column bot
+  // (of the seeds played); the diagonal is empty. Draws are in the W/D/L above.
+  const winsVs = new Map();
+  for (const p of pairs) { winsVs.set(p.a + "|" + p.b, p.aWins); winsVs.set(p.b + "|" + p.a, p.bWins); }
+  $("pairTable").innerHTML = `<tr><th>Row bot won ↓ vs →</th>` +
+    E.BOTS.map((b) => `<th>${esc(b.name)} v${esc(b.version)}</th>`).join("") + `</tr>` +
+    E.BOTS.map((row) => `<tr><td><b>${esc(E.botLabel(row))}</b></td>` + E.BOTS.map((col) =>
+      row.id === col.id ? `<td class="mut">—</td>`
+        : `<td class="num">${winsVs.get(row.id + "|" + col.id)} / ${seeds.length}</td>`).join("") + `</tr>`).join("");
 }
 
 // ---- version comparison ---------------------------------------------------------
@@ -171,26 +202,37 @@ function renderCompare() {
       (${opponents.map((o) => esc(E.botById(o).name)).join(", ")}) on the same seeds (${seeds.join(", ")}) — identical orders, only the version changes.</p>
     ${bar("X · " + E.botLabel(cmp.x), cmp.xTotal, "var(--a)")}${bar("Y · " + E.botLabel(cmp.y), cmp.yTotal, "var(--b)")}
     <p class="final">${diff === 0 ? "Dead even" : esc(E.botLabel(diff > 0 ? cmp.y : cmp.x)) + " ahead by " + Math.abs(diff) + " points"}</p>
-    <table><tr><th>Opponent</th><th>X total</th><th>Y total</th><th>Difference (Y − X)</th><th>Orders changed</th></tr>
+    <table><tr><th>Opponent</th><th>X total</th><th>Y total</th><th>Difference (Y − X)</th><th>Orders where result changed</th></tr>
     ${cmp.runs.map((r) => `<tr><td>${esc(E.botLabel(r.opponent))}</td><td class="num">${r.xTotal}</td><td class="num">${r.yTotal}</td>
       <td class="num ${r.yTotal - r.xTotal >= 0 ? "good" : "bad"}">${r.yTotal - r.xTotal >= 0 ? "+" : ""}${r.yTotal - r.xTotal}</td>
       <td>${r.changed.length}</td></tr>`).join("")}</table>
-    <h3>Orders where the result changed</h3>
-    <div class="scroll"><table><tr><th>Opponent</th><th>Seed</th><th>Playing</th><th>Order</th><th>X bid → won?</th><th>Y bid → won?</th></tr>
-    ${cmp.runs.flatMap((r) => r.changed.map((c) => `<tr><td>${esc(r.opponent.name)}</td><td class="num">${esc(c.seed)}</td>
+    <h3>Orders where the result changed <span class="mut">(winner flips first, then biggest profit change)</span></h3>
+    <div class="scroll"><table><tr><th>Opponent</th><th>Seed</th><th>Playing</th><th>Order</th><th>X bid → outcome</th><th>Y bid → outcome</th><th>Profit Δ (Y − X)</th></tr>
+    ${cmp.runs.flatMap((r) => r.changed.map((c) => ({ r, c })))
+      .sort((p, q) => (q.c.xWon !== q.c.yWon) - (p.c.xWon !== p.c.yWon) ||
+        Math.abs(q.c.yProfit - q.c.xProfit) - Math.abs(p.c.yProfit - p.c.xProfit))
+      .map(({ r, c }) => `<tr><td>${esc(r.opponent.name)}</td><td class="num">${esc(c.seed)}</td>
       <td>${c.half === 1 ? "1st" : "2nd (swapped)"}</td><td class="num">#${c.index + 1} · ${c.size} units · ceil ${c.ceiling}</td>
-      <td class="num">${c.xBid === null ? "pass" : c.xBid} → ${c.xWon ? "won ★" : "lost"}</td>
-      <td class="num">${c.yBid === null ? "pass" : c.yBid} → ${c.yWon ? "won ★" : "lost"}</td></tr>`)).join("") ||
-      `<tr><td colspan="6">No order changed — the versions bid identically on these seeds.</td></tr>`}
+      <td class="num">${c.xBid === null ? "pass" : c.xBid} → ${c.xWon ? "won ★ +" + c.xProfit : "lost"}</td>
+      <td class="num">${c.yBid === null ? "pass" : c.yBid} → ${c.yWon ? "won ★ +" + c.yProfit : "lost"}</td>
+      <td class="num ${c.yProfit - c.xProfit >= 0 ? "good" : "bad"}">${c.yProfit - c.xProfit >= 0 ? "+" : ""}${c.yProfit - c.xProfit}</td></tr>`).join("") ||
+      `<tr><td colspan="7">No order's result changed on these seeds.</td></tr>`}
     </table></div>`;
 }
 $("btnCompare").onclick = renderCompare;
 
 // ---- developer: export / import ---------------------------------------------------
-$("btnExport").onclick = () => { $("logText").value = E.exportDuelLogJson(duel); $("importMsg").textContent = "Exported seed " + duel.seed + " · hash " + duel.hash; };
+$("btnExport").onclick = () => { $("logText").value = Dev.exportDuelLogJson(duel); $("importMsg").textContent = "Exported seed " + duel.seed + " · hash " + duel.hash; };
+$("btnRegister").onclick = () => {
+  try {
+    const bot = Dev.registerBot(Dev.exampleBot);
+    refreshBotSelects(); renderLeaderboard();
+    $("registerMsg").innerHTML = `<span class="good">✓ ${esc(E.botLabel(bot))} registered — it now appears in Arena, Replay, Leaderboard and Compare.</span>`;
+  } catch (err) { $("registerMsg").innerHTML = `<span class="bad">✗ ${esc(err.message)}</span>`; }
+};
 $("btnImport").onclick = () => {
   try {
-    const log = E.importDuelLogJson($("logText").value);
+    const log = Dev.importDuelLogJson($("logText").value);
     duel = log; step = 60;
     $("selA").value = log.botA; $("selB").value = log.botB; $("seedIn").value = log.seed;
     renderArena(); showScreen("arena");

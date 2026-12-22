@@ -48,8 +48,10 @@ const myBot = {
 };
 ```
 
-To add a bot, append it to `BOTS` in `game/src/duel-engine.js`; it then appears in the
-Arena, Replay, Leaderboard and Compare screens. Keep it deterministic: use `state.random`
+To add a bot, pass it to `registerBot()` from
+`game/src/bot-interface-and-duel-log-json.js` (which validates the shape with `defineBot()`);
+it then appears in the Arena, Replay, Leaderboard and Compare screens. The Developer page
+registers the built-in example bot, CostPlusTwo, with one click. Keep it deterministic: use `state.random`
 (seeded from the duel) instead of `Math.random()` or the clock, so replays stay identical.
 
 ## Duel log JSON

@@ -171,8 +171,10 @@ const BotArenaEngine = (() => {
     const fmt = (i) => bids[i] === null || bids[i] === undefined
       ? bots[i].name + " passes"
       : bots[i].name + " bids " + bids[i] + (valid[i] ? "" : " (invalid: " +
-        (bids[i] <= cost ? "not above cost " + cost : bids[i] > order.ceiling
-          ? "above ceiling " + order.ceiling : "not enough capacity") + ")");
+        (!Number.isInteger(bids[i]) ? "not a whole number"
+          : bids[i] <= cost ? "not above cost " + cost
+          : bids[i] > order.ceiling ? "above ceiling " + order.ceiling
+          : "not enough capacity") + ")");
     if (winnerSeat === 0) return fmt(0) + "; " + fmt(1) + " — no valid bid, order goes to nobody.";
     const w = winnerSeat - 1, l = 1 - w;
     if (valid[l] && bids[0] === bids[1])
@@ -201,8 +203,11 @@ const BotArenaEngine = (() => {
     return log;
   }
   function duelLogHash(log) {
-    const canonical = JSON.stringify([log.seed, log.botA, log.botB,
-      log.events.map((e) => [e.half, e.index, e.size, e.ceiling, e.bid1, e.bid2, e.winnerSeat])]);
+    // The hash covers the whole outcome, not just the bids: profit, the
+    // capacity and score after every order, and both duel totals.
+    const canonical = JSON.stringify([log.seed, log.botA, log.botB, log.totals,
+      log.events.map((e) => [e.half, e.index, e.size, e.ceiling, e.bid1, e.bid2,
+        e.winnerSeat, e.profit, e.capacityAfter, e.scoreAfter])]);
     let h1 = 0xdeadbeef ^ hashSeed(canonical), h2 = 0x41c6ce57 ^ hashSeed(canonical + "#");
     for (let i = 0; i < canonical.length; i++) {
       const ch = canonical.charCodeAt(i);
@@ -253,9 +258,13 @@ const BotArenaEngine = (() => {
           const xBid = xSeat === 1 ? xe.bid1 : xe.bid2;
           const yBid = xSeat === 1 ? ye.bid1 : ye.bid2;
           const xWon = xe.winnerSeat === xSeat, yWon = ye.winnerSeat === xSeat;
-          if (xBid !== yBid || xWon !== yWon) changed.push({
+          const xProfit = xWon ? xe.profit : 0, yProfit = yWon ? ye.profit : 0;
+          // "Result changed" means the order's outcome changed: a different
+          // winner, or the version bot winning it for a different profit.
+          // A bid that moved but still lost changed nothing on that order.
+          if (xWon !== yWon || xProfit !== yProfit) changed.push({
             seed, half: xe.half, index: xe.index, size: xe.size, ceiling: xe.ceiling,
-            xBid, yBid, xWon, yWon,
+            xBid, yBid, xWon, yWon, xProfit, yProfit,
           });
         });
         return { seed, xScore: xLog.totals.botA, yScore: yLog.totals.botA,
@@ -270,25 +279,10 @@ const BotArenaEngine = (() => {
       yTotal: runs.reduce((s, r) => s + r.yTotal, 0) };
   }
 
-  // --- duel log export / import (JSON, hash-checked on import) -------------
-  function exportDuelLogJson(log) { return JSON.stringify(log, null, 2); }
-  function importDuelLogJson(text) {
-    const log = JSON.parse(text);
-    if (!log || log.app !== "BotArena" || !Array.isArray(log.events) || log.events.length !== 60)
-      throw new Error("Not a BotArena duel log (expected app BotArena with 60 events).");
-    const recomputed = duelLogHash(log);
-    if (log.hash !== recomputed)
-      throw new Error("Log hash mismatch: file says " + log.hash + ", recomputed " + recomputed + ".");
-    const replayed = runDuel(log.botA, log.botB, log.seed);
-    if (replayed.hash !== log.hash ||
-        JSON.stringify(replayed.events) !== JSON.stringify(log.events) ||
-        JSON.stringify(replayed.totals) !== JSON.stringify(log.totals))
-      throw new Error("Imported log does not replay from its seed with the built-in bots.");
-    return log;
-  }
-
+  // Bot registration and duel-log JSON export/import live in
+  // src/bot-interface-and-duel-log-json.js (BotArenaDeveloper).
   return { ORDERS_PER_DUEL, START_CAPACITY, COST_PER_UNIT, TIE_SEAT, BOTS,
     botById, botLabel, ordersFromSeed, isValidBid, runDuel, duelLogHash,
-    runLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson };
+    runLeaderboard, compareVersions };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = BotArenaEngine;

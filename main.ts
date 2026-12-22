@@ -1,8 +1,9 @@
 // BotArena entry program (Node 22, standard library only).
 // The app is game/ — static files, no build step, no network request:
 // game/index.html plus src/duel-engine.js (sealed-bid duel engine, reference
-// bots, leaderboard, version comparison, duel-log export/import) and
-// src/app.js (Arena, Replay, Leaderboard, Compare and Developer screens).
+// bots, leaderboard, version comparison), src/bot-interface-and-duel-log-json.js
+// (defineBot/registerBot, duel-log JSON export/import) and src/app.js (Arena,
+// Replay, Leaderboard, Compare and Developer screens).
 // This program hands the entry in: it copies game/ and screenshots/ to
 // /output and writes /output/dossier.json with the vendored make.fun game
 // library (vendor/makefun-game.ts), unchanged, as the kit requires.
